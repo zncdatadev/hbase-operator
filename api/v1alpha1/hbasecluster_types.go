@@ -279,7 +279,3 @@ type HbaseClusterList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []HbaseCluster `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&HbaseCluster{}, &HbaseClusterList{})
-}
