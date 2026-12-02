@@ -1,6 +1,6 @@
 apiVersion: v2
 name: hbase-operator
-description: The Kubedoop operator for Hbase
+description: The Kubedoop operator for Hbase.
 
 # A chart can be either an 'application' or a 'library' chart.
 #
