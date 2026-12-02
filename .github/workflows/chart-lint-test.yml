@@ -117,18 +117,8 @@ jobs:
       - name: Run e2e with chart
         if: steps.ct-test.outputs.ct_tested == 'true'
         run: |
-          HELM_DEPENDENCIES=(
-            commons-operator
-            listener-operator
-            secret-operator
-            zookeeper-operator
-            hdfs-operator
-          )
-
-          # Install dependencies
-          for dep in "${HELM_DEPENDENCIES[@]}"; do
-            helm upgrade --install --create-namespace --namespace kubedoop-operators --wait $dep oci://quay.io/kubedoopcharts/$dep --version $VERSION
-          done
+          # The Kind action already selected the chart-testing cluster.
+          make install-chainsaw-dependencies CHAINSAW_KUBECONFIG=
 
           # Install packaged operator chart
           helm install --create-namespace --namespace hbase-operators --wait hbase-operator ./target/charts/hbase-operator-$VERSION.tgz
