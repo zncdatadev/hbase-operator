@@ -36,6 +36,7 @@ jobs:
     name: Chainsaw Test
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         k8s-version: [
           # '1.33.7',
