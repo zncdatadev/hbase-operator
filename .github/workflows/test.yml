@@ -8,6 +8,9 @@ on:
   pull_request:
 
 
+permissions:
+  contents: read
+
 jobs:
   golang-test:
     name: Golang Test
@@ -15,6 +18,8 @@ jobs:
     steps:
       - name: Clone the code
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -41,6 +46,8 @@ jobs:
     steps:
       - name: Clone the code
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -51,7 +58,45 @@ jobs:
         env:
           KIND_K8S_VERSION: ${{ matrix.k8s-version}}
           CHAINSAW_KUBECONFIG: kind-kubeconfig-${{ matrix.k8s-version }}
-        run: make setup-chainsaw-cluster
+        run: |
+          set -euo pipefail
+          readonly hdfs_commit=c791ea958668ea0e71074f43316073ad098319a5
+          readonly hdfs_digest=sha256:ba1a7b2a5564e56b1fabbd959a3a3faf37241c79ed6138b99cda2ce694941f32
+          readonly hdfs_image="quay.io/zncdatadev/hdfs-operator:0.0.0-dev@${hdfs_digest}"
+          readonly hdfs_src="$(mktemp -d "$RUNNER_TEMP/hdfs-source.XXXXXX")"
+          git -C "$hdfs_src" init -q
+          git -C "$hdfs_src" fetch --depth=1 https://github.com/zncdatadev/hdfs-operator.git "$hdfs_commit"
+          git -C "$hdfs_src" checkout --detach FETCH_HEAD
+          test "$(git -C "$hdfs_src" rev-parse HEAD)" = "$hdfs_commit"
+          make -C "$hdfs_src" helm-chart-package VERSION=0.0.0-dev
+
+          make setup-chainsaw-cluster OPERATOR_DEPENDS=
+          install_chart() {
+            local release="$1" chart="$2"
+            shift 2
+            helm upgrade --install --create-namespace --namespace kubedoop-operators \
+              --kubeconfig "$CHAINSAW_KUBECONFIG" --wait "$release" "$chart" "$@"
+          }
+          install_chart commons-operator oci://quay.io/kubedoopcharts/commons-operator@sha256:37ef5f7a64ad8cd42299aadea545f6cad25ccc69636f89e2058b28bdd5ede917
+          install_chart listener-operator oci://quay.io/kubedoopcharts/listener-operator@sha256:32c861b9a6031fe13c84f6a10835f8678a5aa9d654061cb00d8befbb5280cc8a
+          install_chart secret-operator oci://quay.io/kubedoopcharts/secret-operator@sha256:717d054b8db4daa5cfb70ea98c1c148382709815a2ecae768ae92315bee02c67
+          install_chart zookeeper-operator oci://quay.io/kubedoopcharts/zookeeper-operator@sha256:cd222c3be6418abb1477fa439c702a40fbac604c909a8c55f3753fcaa2e1c2a3
+
+          readonly hdfs_chart="$hdfs_src/target/charts/hdfs-operator-0.0.0-dev.tgz"
+          readonly hdfs_tag="image.tag=0.0.0-dev@${hdfs_digest}"
+          rendered="$(helm template hdfs-operator "$hdfs_chart" --namespace kubedoop-operators --set-string "$hdfs_tag")"
+          grep -Fq "image: \"$hdfs_image\"" <<<"$rendered"
+          install_chart hdfs-operator "$hdfs_chart" --set-string "$hdfs_tag"
+
+          k() { kubectl --kubeconfig "$CHAINSAW_KUBECONFIG" "$@"; }
+          deployed="$(k -n kubedoop-operators get deployments -l app.kubernetes.io/instance=hdfs-operator \
+            -o jsonpath='{.items[*].spec.template.spec.containers[*].image}')"
+          test "$deployed" = "$hdfs_image"
+          k wait --for=condition=Established --timeout=60s crd/hdfsclusters.hdfs.kubedoop.dev
+          for fixture in test/e2e/setup/hdfs.yaml test/e2e/kerberos/hdfs.yaml; do
+            awk '/^---[[:space:]]*$/ { selected=0 } /^apiVersion: hdfs\.kubedoop\.dev\// { selected=1 } selected' "$fixture" \
+              | k -n default create --dry-run=server --validate=strict -f -
+          done
 
       - name: Chainsaw test setup
         env:
@@ -65,3 +110,13 @@ jobs:
           CHAINSAW_KUBECONFIG: kind-kubeconfig-${{ matrix.k8s-version }}
           PRODUCT_VERSION: ${{ matrix.product-version }}
         run: make chainsaw-e2e
+
+      - name: Record resolved dependency images
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          CHAINSAW_KUBECONFIG: kind-kubeconfig-${{ matrix.k8s-version }}
+        run: |
+          test -f "$CHAINSAW_KUBECONFIG" || exit 0
+          kubectl --kubeconfig "$CHAINSAW_KUBECONFIG" -n kubedoop-operators get pods \
+            -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .status.containerStatuses[*]}{.name}{"="}{.imageID}{" "}{end}{"\n"}{end}'
