@@ -340,13 +340,19 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 			$(KIND) create cluster --name $(CHAINSAW_CLUSTER) --image $(KIND_IMAGE) --kubeconfig $(CHAINSAW_KUBECONFIG) ;; \
 	esac
 
-	@if [ -n "$(strip $(OPERATOR_DEPENDS))" ]; then \
-		echo "Installing operator dependencies..."; \
-		for dep in $(OPERATOR_DEPENDS); do \
-			echo "Installing $$dep..."; \
-			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION); \
-		done; \
-	fi
+	@$(MAKE) install-chainsaw-dependencies
+
+.PHONY: install-chainsaw-dependencies
+install-chainsaw-dependencies: ## Install test operators in the existing cluster
+	@export KUBECONFIG="$(if $(strip $(CHAINSAW_KUBECONFIG)),$(CHAINSAW_KUBECONFIG),$(KUBECONFIG))"; \
+	for dep in $(OPERATOR_DEPENDS); do \
+		echo "Installing $$dep..."; \
+		if [ "$$dep" = hdfs-operator ]; then \
+			bash test/e2e/setup/install-hdfs-operator.sh "$(HELM)" "$(KUBECTL)"; \
+		else \
+			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --wait "$$dep" "oci://quay.io/kubedoopcharts/$$dep" --version "$(VERSION)"; \
+		fi; \
+	done
 
 .PHONY: setup-chainsaw-e2e
 setup-chainsaw-e2e: chainsaw docker-build ## Run the chainsaw setup

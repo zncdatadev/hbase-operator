@@ -26,19 +26,19 @@ metadata:
 spec:
   clusterConfig:
     zookeeperConfigMapName: hdfs-znode
-  nameNode:
+  nameNodes:
     roleGroups:
       default:
         replicas: 2
         config:
           listenerClass: external-unstable
-  journalNode:
+  journalNodes:
     roleGroups:
       default:
         replicas: 1
         config:
           listenerClass: external-stable
-  dataNode:
+  dataNodes:
     roleGroups:
       default:
         replicas: 1
