@@ -99,29 +99,29 @@ spec:
         env:
         - name: NAMESPACE
           value: ($namespace)
-        - name: KRB5_HOME
-          value: /kubedoop/kerberos
-        content: |  # Note: The script has a large number of escape cases. hdfs access is limited to hdfs cluster resources, resulting in delays
-          # debug node info
-          kubectl get node
+        - name: REALM
+          value: ($relam)
+        content: |
+          set -eu
+          kubectl exec -n "$NAMESPACE" krb5-hdfs-namenode-default-0 -c namenode -- \
+            sh -c '
+              set -eu
+              test -r "${KRB5_CLIENT_KTNAME:?missing NameNode keytab path}"
+              test -r "${KRB5_CONFIG:?missing NameNode Kerberos configuration path}"
+              export KERBEROS_REALM="$2"
+              principal="nn/krb5-hdfs.$1.svc.cluster.local@$KERBEROS_REALM"
+              cache_dir=$(mktemp -d)
+              trap '\''rm -rf "$cache_dir"'\'' EXIT
+              export KRB5CCNAME="FILE:$cache_dir/ccache"
+              kinit -kt "$KRB5_CLIENT_KTNAME" "$principal"
 
-          kubectl exec -n $NAMESPACE krb5-hdfs-namenode-default-0 -c namenode -- sh -c '
-            set -ex
-            klist -kt /kubedoop/kerberos/keytab | awk "NR>3 {print \$4}" | head -n 1
-            echo "init krb5"
-            PRINCIPAL=$(klist -kt /kubedoop/kerberos/keytab | awk "NR>3 {print \$4}" | head -n 1)
-            echo "current principal: $PRINCIPAL"
-            kinit -kt /kubedoop/kerberos/keytab $PRINCIPAL
-            klist
-
-            if hdfs dfs -test -d /hbase; then
-              echo "hbase dir exist, everything is ok"
-            else
-              echo "hbase dir not exist, create it"
-              hdfs dfs -mkdir -p /hbase
-              hdfs dfs -chown hbase /hbase
-            fi
-          '
+              if hdfs dfs -test -d /hbase; then
+                echo "hbase dir exists"
+              else
+                hdfs dfs -mkdir -p /hbase
+                hdfs dfs -chown hbase /hbase
+              fi
+            ' sh "$NAMESPACE" "$REALM"
     cleanup:
     - sleep:
         duration: 10s
