@@ -22,7 +22,18 @@ test "$(git -C "$src" rev-parse HEAD)" = "$commit"
 chart="$src/$release-$version.tgz"
 rendered=$("$helm" template "$release" "$chart" --namespace "$ns" --set-string "image.tag=$tag")
 grep -Fq "image: \"$image\"" <<<"$rendered"
-"$helm" upgrade --install --create-namespace --namespace "$ns" --wait "$release" "$chart" --set-string "image.tag=$tag"
+if "$helm" upgrade --install --create-namespace --namespace "$ns" --wait "$release" "$chart" --set-string "image.tag=$tag"; then
+  :
+else
+  status=$?
+  "$kubectl" -n "$ns" get deployments,pods -l "app.kubernetes.io/instance=$release" -o wide >&2 || true
+  "$kubectl" -n "$ns" get pods -l "app.kubernetes.io/instance=$release" -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[*].image}{"\t"}{.status.containerStatuses[*].imageID}{"\t"}{.status.containerStatuses[*].state}{"\n"}{end}' >&2 || true
+  while IFS= read -r pod; do
+    [[ -n "$pod" ]] || continue
+    "$kubectl" -n "$ns" events --for "$pod" --types=Warning >&2 || true
+  done < <("$kubectl" -n "$ns" get pods -l "app.kubernetes.io/instance=$release" -o name)
+  exit "$status"
+fi
 
 deployed=$("$kubectl" -n "$ns" get deployments -l "app.kubernetes.io/instance=$release" \
   -o jsonpath='{.items[*].spec.template.spec.containers[*].image}')
