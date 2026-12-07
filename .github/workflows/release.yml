@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Run markdownlint
-        uses: DavidAnson/markdownlint-cli2-action@v24.1.0
+        uses: DavidAnson/markdownlint-cli2-action@v25.1.0
         with:
           globs: |
             README.*.md
@@ -201,7 +201,7 @@ jobs:
         uses: azure/setup-helm@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
           check-latest: true
