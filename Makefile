@@ -152,7 +152,7 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	sed -e '1 s/\(^FROM\)/FROM --platform=\$$\{BUILDPLATFORM\}/; t' -e ' 1,// s//FROM --platform=\$$\{BUILDPLATFORM\}/' Dockerfile > Dockerfile.cross
 	- $(CONTAINER_TOOL) buildx create --name $(PROJECT_NAME)-builder
 	$(CONTAINER_TOOL) buildx use $(PROJECT_NAME)-builder
-	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg LDFLAGS=$(LDFLAGS) --tag ${IMG} --metadata-file docker-digests.json -f Dockerfile.cross .
+	$(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --build-arg LDFLAGS=$(LDFLAGS) --tag ${IMG} --metadata-file docker-digests.json -f Dockerfile.cross .
 	- $(CONTAINER_TOOL) buildx rm $(PROJECT_NAME)-builder
 	rm Dockerfile.cross
 
@@ -283,13 +283,13 @@ helm-chart-package: ## Package helm chart for the operator.
 	rm -rf target/charts/*.tgz
 	"$(HELM)" package deploy/helm/$(PROJECT_NAME) --version $(VERSION) --app-version $(VERSION) --destination target/charts
 
-n.PHONY: chart-e2e
+.PHONY: chart-e2e
 chart-e2e: setup-chainsaw-cluster chainsaw docker-build helm-chart-package ## Run chart e2e tests (deploy via Helm, then run chainsaw)
 	"$(KIND)" --name $(CHAINSAW_CLUSTER) load docker-image "$(IMG)"
 	@echo "Installing hbase-operator chart..."
 	"$(HELM)" upgrade --install --create-namespace --namespace hbase-operator --kubeconfig $(CHAINSAW_KUBECONFIG) --wait hbase-operator ./target/charts/$(PROJECT_NAME)-$(VERSION).tgz
 	@echo "Running chainsaw e2e tests..."
-	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/
+	KUBECONFIG=$(CHAINSAW_KUBECONFIG) $(CHAINSAW) test --config ./test/e2e/.chainsaw.yaml --test-dir ./test/e2e/ --set product_version=$(PRODUCT_VERSION)
 
 .PHONY: helm-chart-publish ## Publish helm chart for the operator.
 helm-chart-publish: helm-chart-package ## Publish helm chart for the operator.
@@ -299,7 +299,7 @@ helm-chart-publish: helm-chart-package ## Publish helm chart for the operator.
 ##@ Chainsaw E2E
 
 CHAINSAW ?= $(LOCALBIN)/chainsaw
-CHAINSAW_VERSION ?= v0.2.14
+CHAINSAW_VERSION ?= v0.2.15
 CHAINSAW_CLUSTER ?= chainsaw-${PROJECT_NAME}
 CHAINSAW_KUBECONFIG ?= .kubeconfig
 # KIND_K8S_VERSION refers to the version of Kubernetes to be used by kind node image.
@@ -307,7 +307,14 @@ CHAINSAW_KUBECONFIG ?= .kubeconfig
 # When run `kind create --image kindest/node:v${KIND_K8S_VERSION}`, the node image version of k8s will be used to create the kind cluster,
 # and the target kubeconfig file will be named as `$(CHAINSAW_KUBECONFIG)` (default: `.kubeconfig`).
 # So if you want to use the target cluster, run `export KUBECONFIG=$(CHAINSAW_KUBECONFIG)` (default: `.kubeconfig`).
-KIND_K8S_VERSION ?= 1.26.15
+#
+# Keep this in sync with the k8s-version matrix in .github/workflows/test.yml. The operator
+# injects the oauth2-proxy authentication proxy as a native sidecar (an init container with
+# restartPolicy: Always and probes), which the API server only accepts from Kubernetes 1.29
+# (GA in 1.33) — on an older cluster every pod of an OIDC-enabled cluster is rejected with
+# "livenessProbe: Forbidden: may not be set for init containers" and the StatefulSet never
+# creates a pod.
+KIND_K8S_VERSION ?= 1.35.0
 # The kind node image can found in https://github.com/kubernetes-sigs/kind/releases.
 KIND_IMAGE ?= kindest/node:v${KIND_K8S_VERSION}
 # Define operator dependencies to be installed before running chainsaw tests.
@@ -333,13 +340,19 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 			$(KIND) create cluster --name $(CHAINSAW_CLUSTER) --image $(KIND_IMAGE) --kubeconfig $(CHAINSAW_KUBECONFIG) ;; \
 	esac
 
-	@if [ -n "$(strip $(OPERATOR_DEPENDS))" ]; then \
-		echo "Installing operator dependencies..."; \
-		for dep in $(OPERATOR_DEPENDS); do \
-			echo "Installing $$dep..."; \
-			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --kubeconfig $(CHAINSAW_KUBECONFIG) --wait $$dep oci://quay.io/kubedoopcharts/$$dep --version $(VERSION); \
-		done; \
-	fi
+	@$(MAKE) install-chainsaw-dependencies
+
+.PHONY: install-chainsaw-dependencies
+install-chainsaw-dependencies: ## Install test operators in the existing cluster
+	@export KUBECONFIG="$(if $(strip $(CHAINSAW_KUBECONFIG)),$(CHAINSAW_KUBECONFIG),$(KUBECONFIG))"; \
+	for dep in $(OPERATOR_DEPENDS); do \
+		echo "Installing $$dep..."; \
+		if [ "$$dep" = hdfs-operator ]; then \
+			bash test/e2e/setup/install-hdfs-operator.sh "$(HELM)" "$(KUBECTL)"; \
+		else \
+			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --wait "$$dep" "oci://quay.io/kubedoopcharts/$$dep" --version "$(VERSION)"; \
+		fi; \
+	done
 
 .PHONY: setup-chainsaw-e2e
 setup-chainsaw-e2e: chainsaw docker-build ## Run the chainsaw setup

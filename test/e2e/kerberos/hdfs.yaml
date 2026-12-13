@@ -31,16 +31,16 @@ spec:
         secretClass: tls
       kerberos:
         secretClass: kerberos
-  nameNode:
+  nameNodes:
     roleGroups:
       default:
         replicas: 2
 
-  journalNode:
+  journalNodes:
     roleGroups:
       default:
         replicas: 1
-  dataNode:
+  dataNodes:
     roleGroups:
       default:
         replicas: 1
