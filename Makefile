@@ -347,11 +347,8 @@ install-chainsaw-dependencies: ## Install test operators in the existing cluster
 	@export KUBECONFIG="$(if $(strip $(CHAINSAW_KUBECONFIG)),$(CHAINSAW_KUBECONFIG),$(KUBECONFIG))"; \
 	for dep in $(OPERATOR_DEPENDS); do \
 		echo "Installing $$dep..."; \
-		if [ "$$dep" = hdfs-operator ]; then \
-			bash test/e2e/setup/install-hdfs-operator.sh "$(HELM)" "$(KUBECTL)"; \
-		else \
-			"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --wait "$$dep" "oci://quay.io/kubedoopcharts/$$dep" --version "$(VERSION)"; \
-		fi; \
+		"$(HELM)" upgrade --install --create-namespace --namespace kubedoop-operators --wait \
+			"$$dep" "$(OCI_REGISTRY)/$$dep" --version "$(VERSION)" || exit $$?; \
 	done
 
 .PHONY: setup-chainsaw-e2e
