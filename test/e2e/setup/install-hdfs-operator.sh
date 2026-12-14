@@ -3,8 +3,8 @@
 set -euo pipefail
 
 readonly helm="$1" kubectl="$2"
-readonly commit=0b8e2b66dd82c738ef89733a74525b76bf895036
-readonly digest=sha256:2c596313038bb86815aa44d64b3ec348b5a82d94ab944be8fbf0d0d523791e6c
+readonly commit=3e75c015a32811dc21ff360de588ae8655c4f16c
+readonly digest=sha256:ffae8d5cbe646e9a904b90d2b15c4fc8bab282c2783ced147d5eaf4c97607208
 readonly version=0.0.0-dev
 readonly tag="$version@$digest" ns=kubedoop-operators release=hdfs-operator
 readonly image="quay.io/zncdatadev/hdfs-operator:$tag"
