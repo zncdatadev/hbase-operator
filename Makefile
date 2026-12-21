@@ -314,7 +314,7 @@ CHAINSAW_KUBECONFIG ?= .kubeconfig
 # (GA in 1.33) — on an older cluster every pod of an OIDC-enabled cluster is rejected with
 # "livenessProbe: Forbidden: may not be set for init containers" and the StatefulSet never
 # creates a pod.
-KIND_K8S_VERSION ?= 1.35.0
+KIND_K8S_VERSION ?= 1.37.0
 # The kind node image can found in https://github.com/kubernetes-sigs/kind/releases.
 KIND_IMAGE ?= kindest/node:v${KIND_K8S_VERSION}
 # Define operator dependencies to be installed before running chainsaw tests.
@@ -339,6 +339,9 @@ setup-chainsaw-cluster: ## Set up a Kind cluster for e2e tests if it does not ex
 			echo "Creating Kind cluster '$(CHAINSAW_CLUSTER)'..."; \
 			$(KIND) create cluster --name $(CHAINSAW_CLUSTER) --image $(KIND_IMAGE) --kubeconfig $(CHAINSAW_KUBECONFIG) ;; \
 	esac
+	@actual=$$(KUBECONFIG="$(CHAINSAW_KUBECONFIG)" kubectl version -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["serverVersion"]["gitVersion"])') && \
+		echo "Kubernetes serverVersion: $$actual (expected v$(KIND_K8S_VERSION))" && \
+		test "$$actual" = "v$(KIND_K8S_VERSION)"
 
 	@$(MAKE) install-chainsaw-dependencies
 
